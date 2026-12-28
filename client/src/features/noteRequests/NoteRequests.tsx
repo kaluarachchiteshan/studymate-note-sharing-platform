@@ -1,7 +1,8 @@
+import { useDialog } from "../../hooks/useDialog";
 import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { AlertCircle, BookOpen, Check, CheckCircle2, LoaderCircle, Plus, Search, X } from "lucide-react";
-import { createNoteRequest, fetchNoteRequests, fulfillNoteRequest } from "./api";
-import type { AuthUser, NoteRequest, NoteRequestInput } from "./types";
+import { createNoteRequest, fetchNoteRequests, fulfillNoteRequest } from "../../lib/api";
+import type { AuthUser, NoteRequest, NoteRequestInput } from "../../lib/types";
 
 export default function NoteRequests({
   user,
@@ -202,6 +203,9 @@ function NoteRequestDialog({
   onClose: () => void;
   onSubmit: (input: NoteRequestInput) => void;
 }) {
+  useDialog(() => {
+    if (!isSaving) onClose();
+  });
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const formData = new FormData(event.currentTarget);

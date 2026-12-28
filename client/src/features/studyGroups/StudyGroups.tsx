@@ -1,7 +1,8 @@
+import { useDialog } from "../../hooks/useDialog";
 import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { AlertCircle, CalendarDays, Check, CheckCircle2, ClipboardList, LoaderCircle, MessageCircle, Plus, RefreshCw, Search, Send, Users, X } from "lucide-react";
-import { createStudyGroup, createStudyGroupTask, fetchStudyGroupDetails, fetchStudyGroupMessages, fetchStudyGroupTasks, fetchStudyGroups, joinStudyGroup, leaveStudyGroup, postStudyGroupMessage, updateStudyGroupTaskStatus } from "./api";
-import type { AuthUser, StudyGroup, StudyGroupDetails, StudyGroupInput, StudyGroupMessage, StudyGroupTask } from "./types";
+import { createStudyGroup, createStudyGroupTask, fetchStudyGroupDetails, fetchStudyGroupMessages, fetchStudyGroupTasks, fetchStudyGroups, joinStudyGroup, leaveStudyGroup, postStudyGroupMessage, updateStudyGroupTaskStatus } from "../../lib/api";
+import type { AuthUser, StudyGroup, StudyGroupDetails, StudyGroupInput, StudyGroupMessage, StudyGroupTask } from "../../lib/types";
 
 const emptyGroup: StudyGroupInput = {
   name: "",
@@ -247,6 +248,7 @@ function StudyGroupSpace({
   user: AuthUser;
   onClose: () => void;
 }) {
+  useDialog(onClose);
   const [group, setGroup] = useState<StudyGroupDetails | null>(null);
   const [messages, setMessages] = useState<StudyGroupMessage[]>([]);
   const [tasks, setTasks] = useState<StudyGroupTask[]>([]);
@@ -521,6 +523,9 @@ function CreateGroupDialog({
   onClose: () => void;
   onSubmit: (input: StudyGroupInput) => void;
 }) {
+  useDialog(() => {
+    if (!isSaving) onClose();
+  });
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const formData = new FormData(event.currentTarget);

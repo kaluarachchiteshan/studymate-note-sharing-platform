@@ -16,7 +16,7 @@ const envSchema = z.object({
   HOST: z.string().min(1).default("127.0.0.1"),
   PORT: z.coerce.number().int().min(1).max(65535).default(5000),
   MONGODB_URI: z.string().min(1).default("mongodb://127.0.0.1:27017/studymate"),
-  CLIENT_ORIGIN: z.string().min(1).default("http://localhost:5173"),
+  CLIENT_ORIGIN: z.string().min(1).default("http://localhost:5173,http://127.0.0.1:5173"),
   SEED_DEMO_DATA: booleanString.default(true),
   UPLOAD_DIR: z.string().min(1).default(resolve(serverRoot, ".data/uploads")),
   TRUST_PROXY: booleanString.default(false),

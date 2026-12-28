@@ -113,3 +113,18 @@ export interface ApiFailure {
   error: string;
   details?: Record<string, string[] | undefined>;
 }
+
+export interface Paginated<T> {
+  data: T[];
+  meta: {
+    page: number;
+    limit: number;
+    total: number;
+    hasMore: boolean;
+  };
+}
+
+export interface SubjectSummary {
+  subject: string;
+  count: number;
+}

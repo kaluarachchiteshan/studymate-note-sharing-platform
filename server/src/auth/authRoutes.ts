@@ -4,7 +4,7 @@ import { env } from "../config/env.js";
 import { conflict, unauthorized } from "../lib/httpError.js";
 import { parseOrThrow } from "../lib/validation.js";
 import { authLimiter } from "../middleware/rateLimit.js";
-import { currentUser, hashSessionToken, readSessionToken, requireAuth, SESSION_COOKIE, type AuthUser } from "./authMiddleware.js";
+import { hashSessionToken, optionalAuth, readSessionToken, SESSION_COOKIE, type AuthUser } from "./authMiddleware.js";
 import { loginSchema, registerSchema } from "./authValidation.js";
 import { hashPassword, verifyPasswordOrDummy } from "./password.js";
 import { Session } from "./sessionModel.js";
@@ -38,8 +38,10 @@ async function createSession(userId: unknown) {
   return token;
 }
 
-authRoutes.get("/me", requireAuth, (request, response) => {
-  response.json({ data: currentUser(request) });
+// Returns the signed-in user, or null for visitors (200 either way, so the
+// client can check its session without logging an error).
+authRoutes.get("/me", optionalAuth, (request, response) => {
+  response.json({ data: request.authUser ?? null });
 });
 
 authRoutes.post("/register", authLimiter, async (request, response) => {

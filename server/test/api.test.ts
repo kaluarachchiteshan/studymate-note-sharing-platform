@@ -46,7 +46,9 @@ describe("authentication", () => {
     assert.equal(me.body.data.email, email);
 
     assert.equal((await agent.post("/api/auth/logout")).status, 204);
-    assert.equal((await agent.get("/api/auth/me")).status, 401);
+    const afterLogout = await agent.get("/api/auth/me");
+    assert.equal(afterLogout.status, 200);
+    assert.equal(afterLogout.body.data, null);
   });
 
   test("sets an HttpOnly session cookie", async () => {
