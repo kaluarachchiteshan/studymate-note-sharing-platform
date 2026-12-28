@@ -30,7 +30,11 @@ export function createApp() {
       return "info";
     },
   }));
-  app.use(helmet());
+  // Over plain HTTP (local Docker), browsers must not be told to upgrade to HTTPS.
+  app.use(helmet(env.cookieSecure ? {} : {
+    hsts: false,
+    contentSecurityPolicy: { directives: { upgradeInsecureRequests: null } },
+  }));
   app.use(cors({ origin: env.clientOrigins, credentials: true }));
   app.use(compression());
 
