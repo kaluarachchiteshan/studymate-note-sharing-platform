@@ -1,3 +1,4 @@
+import { logger } from "../lib/logger.js";
 import type { Types } from "mongoose";
 import { Note } from "./noteModel.js";
 
@@ -64,6 +65,6 @@ export async function migrateLegacyNotes() {
   }
 
   if (legacyNotes.length > 0) {
-    console.info(`Updated ${legacyNotes.length} existing notes to the current StudyMate schema.`);
+    logger.info(`Updated ${legacyNotes.length} existing notes to the current StudyMate schema.`);
   }
 }
