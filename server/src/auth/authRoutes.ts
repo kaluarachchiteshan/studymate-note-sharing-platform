@@ -1,15 +1,16 @@
-import { randomBytes, scrypt as scryptCallback, timingSafeEqual } from "node:crypto";
-import { promisify } from "node:util";
+import { randomBytes } from "node:crypto";
 import { Router, type Response } from "express";
-import { requireAuth, hashSessionToken, readSessionToken, type AuthUser } from "./authMiddleware.js";
+import { env } from "../config/env.js";
+import { conflict, unauthorized } from "../lib/httpError.js";
+import { parseOrThrow } from "../lib/validation.js";
+import { authLimiter } from "../middleware/rateLimit.js";
+import { hashSessionToken, optionalAuth, readSessionToken, SESSION_COOKIE, type AuthUser } from "./authMiddleware.js";
+import { loginSchema, registerSchema } from "./authValidation.js";
+import { hashPassword, verifyPasswordOrDummy } from "./password.js";
 import { Session } from "./sessionModel.js";
 import { User } from "./userModel.js";
-import { loginSchema, registerSchema } from "./authValidation.js";
 
-const scrypt = promisify(scryptCallback);
-const passwordKeyLength = 64;
-const sessionDurationMs = 30 * 24 * 60 * 60 * 1000;
-const sessionCookieName = "studymate_session";
+const SESSION_DURATION_MS = 30 * 24 * 60 * 60 * 1000;
 
 export const authRoutes = Router();
 
@@ -18,16 +19,13 @@ function publicUser(user: { _id: { toString(): string }; name: string; email: st
 }
 
 function setSessionCookie(response: Response, token: string) {
-  const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
-  response.setHeader(
-    "Set-Cookie",
-    `${sessionCookieName}=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${sessionDurationMs / 1000}${secure}`,
-  );
-}
-
-function clearSessionCookie(response: Response) {
-  const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
-  response.setHeader("Set-Cookie", `${sessionCookieName}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0${secure}`);
+  response.cookie(SESSION_COOKIE, token, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: env.cookieSecure,
+    path: "/",
+    maxAge: SESSION_DURATION_MS,
+  });
 }
 
 async function createSession(userId: unknown) {
@@ -35,85 +33,51 @@ async function createSession(userId: unknown) {
   await Session.create({
     tokenHash: hashSessionToken(token),
     userId,
-    expiresAt: new Date(Date.now() + sessionDurationMs),
+    expiresAt: new Date(Date.now() + SESSION_DURATION_MS),
   });
   return token;
 }
 
-async function hashPassword(password: string) {
-  const salt = randomBytes(16).toString("hex");
-  const key = await scrypt(password, salt, passwordKeyLength) as Buffer;
-  return `${salt}:${key.toString("hex")}`;
-}
-
-async function verifyPassword(password: string, storedHash: string) {
-  const [salt, keyHex] = storedHash.split(":");
-  if (!salt || !keyHex || !/^[0-9a-f]{128}$/.test(keyHex)) return false;
-  const expected = Buffer.from(keyHex, "hex");
-  const actual = await scrypt(password, salt, passwordKeyLength) as Buffer;
-  return timingSafeEqual(actual, expected);
-}
-
-authRoutes.get("/me", requireAuth, (request, response) => {
-  response.json({ data: request.authUser });
+// Returns the signed-in user, or null for visitors (200 either way, so the
+// client can check its session without logging an error).
+authRoutes.get("/me", optionalAuth, (request, response) => {
+  response.json({ data: request.authUser ?? null });
 });
 
-authRoutes.post("/register", async (request, response, next) => {
-  const parsed = registerSchema.safeParse(request.body);
-  if (!parsed.success) {
-    response.status(400).json({ error: "Enter a valid name, email, and password with at least 8 characters." });
-    return;
-  }
+authRoutes.post("/register", authLimiter, async (request, response) => {
+  const input = parseOrThrow(registerSchema, request.body, "Enter a valid name, email, and password with at least 8 characters.");
 
   try {
     const user = await User.create({
-      name: parsed.data.name,
-      email: parsed.data.email,
-      passwordHash: await hashPassword(parsed.data.password),
+      name: input.name,
+      email: input.email,
+      passwordHash: await hashPassword(input.password),
     });
-    const token = await createSession(user._id);
-    setSessionCookie(response, token);
+    setSessionCookie(response, await createSession(user._id));
     response.status(201).json({ data: publicUser(user) });
   } catch (error) {
     if (typeof error === "object" && error !== null && "code" in error && error.code === 11000) {
-      response.status(409).json({ error: "An account with this email already exists." });
-      return;
+      throw conflict("An account with this email already exists.");
     }
-    next(error);
+    throw error;
   }
 });
 
-authRoutes.post("/login", async (request, response, next) => {
-  const parsed = loginSchema.safeParse(request.body);
-  if (!parsed.success) {
-    response.status(400).json({ error: "Enter a valid email and password." });
-    return;
+authRoutes.post("/login", authLimiter, async (request, response) => {
+  const input = parseOrThrow(loginSchema, request.body, "Enter a valid email and password.");
+
+  const user = await User.findOne({ email: input.email }).select("+passwordHash");
+  if (!(await verifyPasswordOrDummy(input.password, user?.passwordHash)) || !user) {
+    throw unauthorized("Email or password is incorrect.");
   }
 
-  try {
-    const user = await User.findOne({ email: parsed.data.email }).select("+passwordHash");
-    if (!user || !(await verifyPassword(parsed.data.password, user.passwordHash))) {
-      response.status(401).json({ error: "Email or password is incorrect." });
-      return;
-    }
-
-    const token = await createSession(user._id);
-    setSessionCookie(response, token);
-    response.json({ data: publicUser(user) });
-  } catch (error) {
-    next(error);
-  }
+  setSessionCookie(response, await createSession(user._id));
+  response.json({ data: publicUser(user) });
 });
 
-authRoutes.post("/logout", async (request, response, next) => {
-  try {
-    const token = readSessionToken(request);
-    if (token) {
-      await Session.deleteOne({ tokenHash: hashSessionToken(token) });
-    }
-    clearSessionCookie(response);
-    response.status(204).end();
-  } catch (error) {
-    next(error);
-  }
+authRoutes.post("/logout", async (request, response) => {
+  const token = readSessionToken(request);
+  if (token) await Session.deleteOne({ tokenHash: hashSessionToken(token) });
+  response.clearCookie(SESSION_COOKIE, { httpOnly: true, sameSite: "lax", secure: env.cookieSecure, path: "/" });
+  response.status(204).end();
 });

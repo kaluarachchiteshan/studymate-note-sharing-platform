@@ -1,3 +1,4 @@
+import { logger } from "./lib/logger.js";
 import { Note } from "./notes/noteModel.js";
 
 const sampleNotes = [
@@ -68,8 +69,7 @@ const sampleNotes = [
 ];
 
 export async function seedNotesIfEmpty() {
-  if (process.env.SEED_DEMO_DATA === "false") return;
   if (await Note.exists({})) return;
   await Note.insertMany(sampleNotes);
-  console.info(`Inserted ${sampleNotes.length} sample notes into MongoDB.`);
+  logger.info(`Inserted ${sampleNotes.length} sample notes into MongoDB.`);
 }

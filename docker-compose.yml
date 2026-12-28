@@ -1,0 +1,35 @@
+# Runs the full stack locally: MongoDB + the API serving the built React app.
+#   docker compose up --build
+# Then open http://localhost:5000
+services:
+  mongo:
+    image: mongo:8
+    restart: unless-stopped
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      mongo:
+        condition: service_healthy
+    ports:
+      - "5000:5000"
+    environment:
+      MONGODB_URI: mongodb://mongo:27017/studymate
+      CLIENT_ORIGIN: http://localhost:5000
+      SEED_DEMO_DATA: "true"
+      # Plain HTTP on localhost. Set to "true" (the production default) behind HTTPS.
+      COOKIE_SECURE: "false"
+    volumes:
+      - uploads:/app/server/.data/uploads
+
+volumes:
+  mongo-data:
+  uploads:

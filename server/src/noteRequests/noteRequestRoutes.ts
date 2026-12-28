@@ -1,71 +1,40 @@
 import { Router } from "express";
-import mongoose from "mongoose";
-import { requireAuth } from "../auth/authMiddleware.js";
+import { currentUser, requireAuth } from "../auth/authMiddleware.js";
+import { badRequest, forbidden, notFound } from "../lib/httpError.js";
+import { assertObjectId, parseOrThrow } from "../lib/validation.js";
 import { NoteRequest } from "./noteRequestModel.js";
-import { parseNoteRequestInput, parseNoteRequestStatus } from "./noteRequestValidation.js";
+import { noteRequestInputSchema, noteRequestStatusSchema } from "./noteRequestValidation.js";
 
 export const noteRequestRoutes = Router();
 
-noteRequestRoutes.get("/", async (request, response, next) => {
-  try {
-    const status = request.query.status === "fulfilled" ? "fulfilled" : "open";
-    const requests = await NoteRequest.find({ status }).sort({ createdAt: -1 }).lean();
-    response.json({ data: requests });
-  } catch (error) {
-    next(error);
-  }
+noteRequestRoutes.get("/", async (request, response) => {
+  const status = request.query.status === "fulfilled" ? "fulfilled" : "open";
+  const requests = await NoteRequest.find({ status }).sort({ createdAt: -1 }).limit(200).lean();
+  response.json({ data: requests });
 });
 
-noteRequestRoutes.post("/", requireAuth, async (request, response, next) => {
-  try {
-    const parsed = parseNoteRequestInput(request.body);
-    if (!parsed.success) {
-      response.status(400).json({
-        error: "Please correct the note request details.",
-        details: parsed.error.flatten().fieldErrors,
-      });
-      return;
-    }
-
-    const noteRequest = await NoteRequest.create({
-      ...parsed.data,
-      requesterId: request.authUser!.id,
-      requesterName: request.authUser!.name,
-    });
-    response.status(201).json({ data: noteRequest });
-  } catch (error) {
-    next(error);
-  }
+noteRequestRoutes.post("/", requireAuth, async (request, response) => {
+  const user = currentUser(request);
+  const input = parseOrThrow(noteRequestInputSchema, request.body, "Please correct the note request details.");
+  const noteRequest = await NoteRequest.create({ ...input, requesterId: user.id, requesterName: user.name });
+  response.status(201).json({ data: noteRequest });
 });
 
-noteRequestRoutes.patch("/:id/status", requireAuth, async (request, response, next) => {
-  try {
-    const { id } = request.params;
-    if (typeof id !== "string" || !mongoose.isValidObjectId(id)) {
-      response.status(400).json({ error: "Invalid note request ID." });
-      return;
-    }
+noteRequestRoutes.patch("/:id/status", requireAuth, async (request, response) => {
+  const user = currentUser(request);
+  const id = assertObjectId(request.params.id, "note request");
+  const input = parseOrThrow(noteRequestStatusSchema, request.body, "Invalid note request status.");
 
-    const parsed = parseNoteRequestStatus(request.body);
-    if (!parsed.success) {
-      response.status(400).json({ error: "Invalid note request status." });
-      return;
-    }
+  const existing = await NoteRequest.findById(id).select("requesterId status").lean();
+  if (!existing) throw notFound("Note request not found.");
+  if (existing.requesterId !== user.id) throw forbidden("Only the requester can mark this request fulfilled.");
+  if (existing.status !== "open") throw badRequest("This request is already fulfilled.");
 
-    const noteRequest = await NoteRequest.findOneAndUpdate(
-      { _id: id, requesterId: request.authUser!.id, status: "open" },
-      { $set: { status: parsed.data.status } },
-      { new: true, runValidators: true },
-    ).lean();
-    if (!noteRequest) {
-      const existing = await NoteRequest.exists({ _id: id });
-      response.status(existing ? 403 : 404).json({
-        error: existing ? "Only the requester can mark this request fulfilled." : "Note request not found.",
-      });
-      return;
-    }
-    response.json({ data: noteRequest });
-  } catch (error) {
-    next(error);
-  }
+  const noteRequest = await NoteRequest.findOneAndUpdate(
+    { _id: id, requesterId: user.id, status: "open" },
+    { $set: { status: input.status } },
+    { new: true, runValidators: true },
+  ).lean();
+  if (!noteRequest) throw badRequest("This request is already fulfilled.");
+  response.json({ data: noteRequest });
 });

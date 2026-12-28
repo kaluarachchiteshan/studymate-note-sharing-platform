@@ -1,7 +1,10 @@
 import { createHash } from "node:crypto";
 import type { NextFunction, Request, Response } from "express";
+import { unauthorized } from "../lib/httpError.js";
 import { Session } from "./sessionModel.js";
 import { User } from "./userModel.js";
+
+export const SESSION_COOKIE = "studymate_session";
 
 export interface AuthUser {
   id: string;
@@ -10,6 +13,7 @@ export interface AuthUser {
 }
 
 declare global {
+  // eslint-disable-next-line @typescript-eslint/no-namespace
   namespace Express {
     interface Request {
       authUser?: AuthUser;
@@ -19,9 +23,11 @@ declare global {
 
 export function readSessionToken(request: Request) {
   const cookieHeader = request.get("cookie") || "";
-  const sessionCookie = cookieHeader.split(";").map((part) => part.trim())
-    .find((part) => part.startsWith("studymate_session="));
-  const token = sessionCookie?.slice("studymate_session=".length);
+  const sessionCookie = cookieHeader
+    .split(";")
+    .map((part) => part.trim())
+    .find((part) => part.startsWith(`${SESSION_COOKIE}=`));
+  const token = sessionCookie?.slice(SESSION_COOKIE.length + 1);
   return token && /^[0-9a-f]{64}$/.test(token) ? token : "";
 }
 
@@ -29,32 +35,40 @@ export function hashSessionToken(token: string) {
   return createHash("sha256").update(token).digest("hex");
 }
 
-export async function requireAuth(request: Request, response: Response, next: NextFunction) {
+async function resolveUser(request: Request): Promise<AuthUser | null> {
   const token = readSessionToken(request);
-  if (!token) {
-    response.status(401).json({ error: "Please sign in to continue." });
-    return;
+  if (!token) return null;
+
+  const session = await Session.findOne({
+    tokenHash: hashSessionToken(token),
+    expiresAt: { $gt: new Date() },
+  }).lean();
+  if (!session) return null;
+
+  const user = await User.findById(session.userId).select("name email").lean();
+  if (!user) return null;
+
+  return { id: user._id.toString(), name: user.name, email: user.email };
+}
+
+/** Rejects the request with 401 unless it carries a valid session cookie. */
+export async function requireAuth(request: Request, _response: Response, next: NextFunction) {
+  const user = await resolveUser(request);
+  if (!user) {
+    throw unauthorized(readSessionToken(request) ? "Your session has expired. Please sign in again." : undefined);
   }
+  request.authUser = user;
+  next();
+}
 
-  try {
-    const session = await Session.findOne({
-      tokenHash: hashSessionToken(token),
-      expiresAt: { $gt: new Date() },
-    }).lean();
-    if (!session) {
-      response.status(401).json({ error: "Your session has expired. Please sign in again." });
-      return;
-    }
+/** Attaches the signed-in user when present, without requiring one. */
+export async function optionalAuth(request: Request, _response: Response, next: NextFunction) {
+  request.authUser = (await resolveUser(request)) ?? undefined;
+  next();
+}
 
-    const user = await User.findById(session.userId).select("name email").lean();
-    if (!user) {
-      response.status(401).json({ error: "Your account is no longer available. Please sign in again." });
-      return;
-    }
-
-    request.authUser = { id: user._id.toString(), name: user.name, email: user.email };
-    next();
-  } catch (error) {
-    next(error);
-  }
+/** Returns the authenticated user. Only call after requireAuth. */
+export function currentUser(request: Request): AuthUser {
+  if (!request.authUser) throw unauthorized();
+  return request.authUser;
 }

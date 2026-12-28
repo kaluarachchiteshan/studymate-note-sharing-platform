@@ -1,159 +1,260 @@
 # StudyMate Hub
 
-StudyMate Hub is a course-note sharing application built as a MERN-style mini project: MongoDB stores study notes, Express and Node.js provide a REST API, and React with Vite powers the responsive interface.
+[![CI](https://github.com/kaluarachchiteshan-prog/StudyMate-Note-Sharing-platform/actions/workflows/ci.yml/badge.svg)](https://github.com/kaluarachchiteshan-prog/StudyMate-Note-Sharing-platform/actions/workflows/ci.yml)
 
-## Requirements
+StudyMate Hub is a full-stack course-note sharing platform built on the MERN stack. Students share notes and files, form study groups with discussions and shared tasks, and post public requests for the notes they need.
 
-- Node.js 20.19 or newer (or 22.12 or newer) and npm
-- MongoDB Community Server running locally
+| Layer | Technology |
+| --- | --- |
+| Frontend | React 18, TypeScript, Vite, Tailwind CSS |
+| Backend | Node.js, Express 5, TypeScript, Zod, pino |
+| Database | MongoDB with Mongoose |
+| Tooling | npm workspaces, ESLint, Node test runner, Supertest, Docker, GitHub Actions |
 
-## Run locally
+## Features
 
-1. Install the project dependencies from the repository root:
+- **Accounts**: sign up, sign in, sign out. Passwords are hashed with scrypt; sessions use HTTP-only cookies stored in MongoDB with automatic expiry.
+- **Study notes**: create, read, update, and delete notes, with search, subject filters built from the stored notes, sorting, and pagination. Only the author can edit or delete a note.
+- **File uploads**: PDF, Word, and text files up to 10 MB. The server checks file signatures, records who uploaded each file, refuses to attach another user's upload, and deletes files that no note uses any more.
+- **Study groups**: create and join groups with a member limit, post discussion messages, and track shared tasks with due dates. Group content is visible to members only.
+- **Note requests**: a public board where signed-in users request notes and mark their own requests fulfilled.
 
-   ```powershell
-   npm install
-   ```
+## Repository structure
 
-2. Copy the sample server configuration and keep the copy local:
+```text
+.
+├── client/                  React single-page app (Vite)
+│   └── src/
+│       ├── components/      Shared UI pieces (alerts, form fields)
+│       ├── features/        Feature modules: auth, notes, studyGroups, noteRequests
+│       ├── hooks/           Reusable hooks (debounce, dialog behaviour)
+│       └── lib/             API client, types, formatting helpers
+├── server/                  Express REST API
+│   ├── src/
+│   │   ├── config/          Validated environment configuration
+│   │   ├── db/              MongoDB connection
+│   │   ├── lib/             Errors, logger, validation helpers
+│   │   ├── middleware/      Error handling, rate limiting
+│   │   ├── auth/            Users, sessions, password hashing
+│   │   ├── notes/           Notes model, routes, validation, migration
+│   │   ├── uploads/         File upload storage and ownership
+│   │   ├── studyGroups/     Groups, messages, tasks
+│   │   └── noteRequests/    Public note request board
+│   └── test/                API integration tests (real MongoDB)
+├── .github/                 CI workflow, Dependabot, issue and PR templates
+├── Dockerfile               Multi-stage production image
+└── docker-compose.yml       MongoDB + app for local production runs
+```
 
-   ```powershell
-   Copy-Item .env.example server\.env
-   ```
+## Getting started
 
-   The default `MONGODB_URI` points to `mongodb://127.0.0.1:27017/studymate`. The example file contains no credentials. Do not commit `server/.env`.
+### Requirements
 
-3. Start MongoDB. If the MongoDB service is not already running, open a separate terminal from the repository root:
+- Node.js 20.19+ (22 LTS recommended, see `.nvmrc`)
+- MongoDB 7+ running locally, or Docker
 
-   ```powershell
-   New-Item -ItemType Directory -Force .data\mongodb
-   mongod --dbpath .data\mongodb --bind_ip 127.0.0.1
-   ```
+### Run in development
 
-4. Start the API and frontend from the repository root:
+```powershell
+npm install
+Copy-Item server\.env.example server\.env
+npm run dev
+```
 
-   ```powershell
-   npm run dev
-   ```
+Open <http://127.0.0.1:5173>. The API runs on <http://127.0.0.1:5000>, and Vite proxies `/api` requests to it.
 
-5. Open `http://localhost:5173`. The API runs on `http://127.0.0.1:5000`; Vite proxies `/api` requests to it. On startup, existing legacy StudyMate notes are migrated in place to the current note schema without deleting them. On the first connection to an empty database, four sample notes are inserted. Set `SEED_DEMO_DATA=false` in `server/.env` to disable this for a clean database.
+If MongoDB is not running as a service, start it in a separate terminal from the repository root:
 
-## Study-note operations
+```powershell
+New-Item -ItemType Directory -Force .data\mongodb
+mongod --dbpath .data\mongodb --bind_ip 127.0.0.1
+```
 
-The Study Notes collection is the main project entity and has persistent, database-backed CRUD:
+On first start against an empty database, four sample notes are inserted. Set `SEED_DEMO_DATA=false` in `server/.env` to start with an empty library.
 
-| Operation | Interface | API |
+### Run with Docker
+
+```powershell
+docker compose up --build
+```
+
+Open <http://localhost:5000>. MongoDB data and uploaded files are kept in named Docker volumes.
+
+### Production build
+
+```powershell
+npm run build
+$env:NODE_ENV = "production"; npm start
+```
+
+The compiled API serves the built React app from `client/dist`. Behind HTTPS, keep the default `COOKIE_SECURE=true`; behind a reverse proxy, set `TRUST_PROXY=true`.
+
+## Configuration
+
+All server settings are read from environment variables (or `server/.env`) and validated at startup. See [`server/.env.example`](server/.env.example) for the full list.
+
+| Variable | Default | Purpose |
 | --- | --- | --- |
-| Create account / sign in | Sign-in button in the header | `POST /api/auth/register`, `POST /api/auth/login` |
-| Check session / sign out | Account controls in the header | `GET /api/auth/me`, `POST /api/auth/logout` |
-| Create | Share a note form | `POST /api/notes` |
-| Read | Note list and detail dialog | `GET /api/notes`, `GET /api/notes/:id` |
-| Update | Edit note form | `PUT /api/notes/:id` |
-| Delete | Confirmed delete action | `DELETE /api/notes/:id` |
+| `MONGODB_URI` | `mongodb://127.0.0.1:27017/studymate` | Database connection string |
+| `HOST` / `PORT` | `127.0.0.1` / `5000` | Listen address |
+| `CLIENT_ORIGIN` | `http://localhost:5173,http://127.0.0.1:5173` | Allowed CORS origins |
+| `SEED_DEMO_DATA` | `true` | Insert sample notes into an empty database |
+| `UPLOAD_DIR` | `server/.data/uploads` | Uploaded file storage |
+| `COOKIE_SECURE` | `true` in production | Send the session cookie over HTTPS only |
+| `TRUST_PROXY` | `false` | Trust `X-Forwarded-*` headers from one proxy |
+| `LOG_LEVEL` | `info` | pino log level |
 
-The directory supports text search, subject filtering, and sorting by recent, popularity, downloads, or title. Server-side Zod validation rejects incomplete, oversized, or unexpected input. The API returns explicit 400 and 404 responses for invalid data and identifiers.
+## Scripts
 
-Browsing notes is public, but creating an account or signing in is required to upload files, create notes, and download notes. Only the account that shared a note can edit or delete it. Passwords are stored as scrypt hashes, and sign-in sessions use expiring, HTTP-only cookies backed by MongoDB. Existing demo notes remain readable but are not editable by newly registered accounts. Uploaded PDF, Word, and text files (up to 10 MB each) are stored under `server/.data/uploads`; note metadata and user sessions are stored in MongoDB. Keep the API private and use only non-sensitive sample data. Uploaded files are local to the server and are not suitable for ephemeral hosting.
+Run from the repository root.
 
-## Study groups
-
-The Study Groups item in the sidebar opens a MongoDB-backed group directory. Visitors can browse and search groups; a signed-in account is required to create a group or join/leave one. Group members can open a group space to see its roster, post persistent discussion messages, and create shared study tasks with due dates. Members can mark tasks complete, and only group members can read or update group activity.
-
-| Operation | API |
+| Command | Description |
 | --- | --- |
-| Browse groups | `GET /api/study-groups` |
-| Create a group | `POST /api/study-groups` |
-| View member roster | `GET /api/study-groups/:id` |
-| Read group discussion | `GET /api/study-groups/:id/messages` |
-| Post a discussion message | `POST /api/study-groups/:id/messages` |
-| List shared study tasks | `GET /api/study-groups/:id/tasks` |
-| Create a study task | `POST /api/study-groups/:id/tasks` |
-| Update task completion | `PATCH /api/study-groups/:id/tasks/:taskId` |
-| Join a group | `POST /api/study-groups/:id/join` |
-| Leave a group | `DELETE /api/study-groups/:id/membership` |
+| `npm run dev` | Start API and web app with hot reload |
+| `npm run build` | Compile the API and build the web app |
+| `npm start` | Run the compiled API (serves the web app in production) |
+| `npm run lint` | ESLint for client and server |
+| `npm run typecheck` | TypeScript checks for both workspaces |
+| `npm test` | Validation unit tests |
+| `npm run test:integration` | API tests against MongoDB (`MONGODB_URI_TEST`, default local) |
+| `npm run check` | Lint, typecheck, and unit tests |
 
-## Public note requests
+Integration tests create and drop a temporary database on each run, so they never touch your development data.
 
-The Note Requests section is a public board: anyone can browse open or fulfilled requests and search by title, subject, or course code. Signed-in users can post a request, which displays their account name publicly, and mark their own requests fulfilled.
+## API reference
 
-| Operation | API |
-| --- | --- |
-| Browse requests by status | `GET /api/note-requests?status=open` |
-| Post a public request | `POST /api/note-requests` |
-| Mark your request fulfilled | `PATCH /api/note-requests/:id/status` |
+All responses are JSON. Successful responses use `{ "data": ... }`; errors use `{ "error": "message", "details"?: { field: [messages] } }`.
 
-## Interface preview
+### Auth
 
-![StudyMate Hub notes dashboard](docs/screenshots/study-notes-dashboard.png)
+| Method | Path | Auth | Description |
+| --- | --- | --- | --- |
+| POST | `/api/auth/register` | — | Create an account and sign in |
+| POST | `/api/auth/login` | — | Sign in |
+| POST | `/api/auth/logout` | — | Sign out |
+| GET | `/api/auth/me` | — | Current user, or `null` |
 
-The original Next.js routes and Firebase modules remain in the repository as reference material; the runnable MERN implementation is in `client/` and `server/`.
+### Notes and uploads
 
-## Assignment submission materials
+| Method | Path | Auth | Description |
+| --- | --- | --- | --- |
+| GET | `/api/notes?search=&subject=&sortBy=&page=&limit=` | — | List notes with `meta: { page, limit, total, hasMore }` |
+| GET | `/api/notes/subjects` | — | Subjects with note counts |
+| GET | `/api/notes/:id` | — | Read a note |
+| POST | `/api/notes` | ✔ | Create a note |
+| PUT | `/api/notes/:id` | Author | Update a note |
+| DELETE | `/api/notes/:id` | Author | Delete a note and its unused upload |
+| POST | `/api/notes/:id/download` | ✔ | Count a download |
+| POST | `/api/uploads` | ✔ | Upload a file (`application/octet-stream`, `X-File-Name` header) |
+| GET | `/api/uploads/:fileName` | ✔ | Download an uploaded file |
 
-- **Mini-project report (8 pages):** [PDF](docs/submission/EG_2023_5537_StudyMate_Mini_Project_Report.pdf) and [editable Markdown source](docs/submission/EG_2023_5537_StudyMate_Mini_Project_Report.md).
-- **Demonstration plan:** [timed script designed to stay under 5 minutes](docs/submission/EG_2023_5537_StudyMate_Demo_Script.md).
+### Study groups
 
-The report uses underscores in the filename in place of slashes in index number `EG/2023/5537`, while displaying the index number in its original format. Record the demonstration with the camera on as specified in the evaluation rubric.
+| Method | Path | Auth | Description |
+| --- | --- | --- | --- |
+| GET | `/api/study-groups` | — | Browse groups |
+| POST | `/api/study-groups` | ✔ | Create a group |
+| GET | `/api/study-groups/:id` | Member | Group details and roster |
+| POST | `/api/study-groups/:id/join` | ✔ | Join a group |
+| DELETE | `/api/study-groups/:id/membership` | ✔ | Leave a group |
+| GET / POST | `/api/study-groups/:id/messages` | Member | Read or post discussion messages |
+| GET / POST | `/api/study-groups/:id/tasks` | Member | List or create tasks |
+| PATCH | `/api/study-groups/:id/tasks/:taskId` | Member | Mark a task complete or open |
 
-To regenerate the PDF from its editable Markdown source on Windows, install ReportLab with `python -m pip install reportlab`, then run `python docs\submission\build_report.py`.
+### Note requests
+
+| Method | Path | Auth | Description |
+| --- | --- | --- | --- |
+| GET | `/api/note-requests?status=open\|fulfilled` | — | Browse requests |
+| POST | `/api/note-requests` | ✔ | Post a request |
+| PATCH | `/api/note-requests/:id/status` | Requester | Mark fulfilled |
+
+### Health
+
+`GET /api/health` returns `200` when the database is connected and `503` otherwise.
 
 ## Database design
 
-`studymate.notes` is a MongoDB collection. MongoDB assigns each note an `_id` ObjectId primary key. Timestamps are maintained by Mongoose. The sample notes have no required relationship to another collection, keeping CRUD independently demonstrable.
-
 ```mermaid
 erDiagram
-    STUDY_NOTE {
+    USER ||--o{ SESSION : has
+    USER ||--o{ NOTE : shares
+    USER ||--o{ UPLOAD : owns
+    NOTE }o--o| UPLOAD : attaches
+    USER ||--o{ STUDY_GROUP : creates
+    STUDY_GROUP ||--o{ STUDY_GROUP_MESSAGE : contains
+    STUDY_GROUP ||--o{ STUDY_GROUP_TASK : tracks
+    USER ||--o{ NOTE_REQUEST : posts
+
+    USER {
+        ObjectId _id PK
+        string name
+        string email UK
+        string passwordHash
+    }
+    SESSION {
+        ObjectId _id PK
+        string tokenHash UK
+        ObjectId userId FK
+        date expiresAt
+    }
+    NOTE {
         ObjectId _id PK
         string title
-        string description
         string subject
         string courseCode
-        string university
         string[] tags
         string fileUrl
-        string fileName
-        string fileType
-        string authorName
-        number upvotes
+        string authorId FK
         number downloadsCount
-        date createdAt
-        date updatedAt
+    }
+    UPLOAD {
+        ObjectId _id PK
+        string storedName UK
+        string ownerId FK
+        string fileType
+        number sizeBytes
+    }
+    STUDY_GROUP {
+        ObjectId _id PK
+        string name
+        string courseCode
+        string[] memberIds
+        number maxMembers
+    }
+    STUDY_GROUP_MESSAGE {
+        ObjectId _id PK
+        ObjectId groupId FK
+        string authorId
+        string body
+    }
+    STUDY_GROUP_TASK {
+        ObjectId _id PK
+        ObjectId groupId FK
+        string title
+        date dueDate
+        bool isComplete
+    }
+    NOTE_REQUEST {
+        ObjectId _id PK
+        string title
+        string courseCode
+        string requesterId FK
+        string status
     }
 ```
 
-Indexes support newest-first listing, and a MongoDB text index is defined for the note content fields. The directory uses escaped, case-insensitive substring matching across titles, descriptions, subjects, course codes, and tags. The UI displays required fields, subject/course details, tags, preview text, contributor, and timestamps.
+Sessions expire through a MongoDB TTL index. Indexes cover newest-first listing, subject filtering, author lookups, group activity, and request status.
 
-## Validation and errors
+## Security
 
-- Client-side HTML constraints provide immediate feedback for required and bounded-length fields.
-- The API applies a strict Zod schema and rejects unknown properties, unsafe file URL protocols, invalid note data, and more than ten tags.
-- Invalid input and IDs return a 400 response; missing notes return 404.
-- The app shows loading, empty, API error, save, and delete states. Deletion requires confirmation.
-- `/api/health` reports API and MongoDB connection status.
+- Strict Zod validation on every write; unknown fields are rejected.
+- scrypt password hashing with constant-time comparison, and equal timing for unknown accounts.
+- HTTP-only, `SameSite=Lax` session cookies; only a SHA-256 hash of each session token is stored.
+- Rate limits on all API routes, with stricter limits on sign-in and uploads.
+- Helmet security headers, including a Content Security Policy.
+- Regex input is escaped before searching; upload names are sanitised and file contents checked against their extension.
 
-## Verification
+## Contributing
 
-From the repository root:
-
-```powershell
-npm test
-npm run typecheck
-npm run build
-```
-
-The API tests cover input trimming, required fields, unexpected properties, URL schemes, and tag limits. For a presentation, also demonstrate create → refresh the browser → read → edit → refresh → delete, then show the MongoDB collection and the validation response for an invalid request.
-
-## Rubric coverage checklist
-
-| Rubric area | Evidence in the project |
-| --- | --- |
-| Create / Read / Update / Delete | Working persistent note forms, list/details, edits, confirmed deletes, and REST endpoints |
-| Validation / error handling | Browser constraints, strict server validation, API errors, loading/retry states |
-| Database design | Mongoose schema, ObjectId key, timestamps, indexes, and ER diagram above |
-| UI / UX | Responsive notes dashboard, search, subject filters, sorting, dialogs, and empty/loading/error states |
-| Code quality / version control | Separate client and server workspaces, reusable API/form components, and Git repository |
-| Documentation | Setup steps, API map, database diagram, verification commands, and demo checklist |
-| Demonstration | Suggested live workflow: show the list, create, read, update, refresh to prove persistence, delete, and validation |
-
-Capture original screenshots of the running application for the final report. Personalize the report and presentation, and be prepared to explain the schema, validation, API routes, and React state flow.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the branch, commit, and pull request workflow.

@@ -1,13 +1,36 @@
+# Dependencies
 node_modules/
-.next/
+
+# Build output
 client/dist/
-out/
-build/
+server/dist/
 dist/
+build/
+out/
+.next/
 coverage/
 *.tsbuildinfo
+
+# Local data (MongoDB data dir, uploaded files)
 .data/
+server/.data/
+
+# Environment files (keep only the examples)
 .env
 .env.*
 !.env.example
+
+# Secrets
 *.pem
+
+# Logs
+*.log
+npm-debug.log*
+
+# OS / editor files
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/*
+!.vscode/extensions.json
+.idea/

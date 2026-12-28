@@ -1,4 +1,4 @@
-import mongoose, { InferSchemaType } from "mongoose";
+import mongoose, { type InferSchemaType } from "mongoose";
 
 const studyGroupTaskSchema = new mongoose.Schema(
   {

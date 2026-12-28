@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { storedNameFromUrl } from "../uploads/uploadStorage.js";
 
 const optionalHttpUrl = z
   .string()
@@ -6,7 +7,7 @@ const optionalHttpUrl = z
   .max(500)
   .refine((value) => {
     if (!value) return true;
-    if (/^\/api\/uploads\/[0-9a-f-]{36}-[A-Za-z0-9._-]{1,180}$/i.test(value)) return true;
+    if (value.startsWith("/api/uploads/")) return storedNameFromUrl(value) !== null;
     try {
       const url = new URL(value);
       return url.protocol === "http:" || url.protocol === "https:";

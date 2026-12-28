@@ -1,4 +1,4 @@
-import mongoose, { InferSchemaType } from "mongoose";
+import mongoose, { type InferSchemaType } from "mongoose";
 
 const noteSchema = new mongoose.Schema(
   {
@@ -26,6 +26,9 @@ const noteSchema = new mongoose.Schema(
 );
 
 noteSchema.index({ createdAt: -1 });
+noteSchema.index({ subject: 1, createdAt: -1 });
+noteSchema.index({ authorId: 1 });
+noteSchema.index({ fileUrl: 1 });
 noteSchema.index({ title: "text", description: "text", subject: "text", courseCode: "text", tags: "text" });
 
 export type NoteDocument = InferSchemaType<typeof noteSchema>;
